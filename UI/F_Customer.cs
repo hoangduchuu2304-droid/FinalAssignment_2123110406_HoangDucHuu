@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.ComponentModel;
 using System.Data;
@@ -18,6 +18,15 @@ public partial class F_Customer : Form
     private readonly CustomerService _service;
     private int _selectedId = 0;
 
+    private int _pageIndex = 1;
+    private int _pageSize = 10;
+    private int _totalPages = 1;
+
+    private Button? _btnPrevPage;
+    private Button? _btnNextPage;
+    private Label? _lblPageInfo;
+    private ComboBox? _cboPageSize;
+
     // CCCD: 12 số
     private static readonly Regex CccdRegex = new(@"^\d{12}$");
     // SĐT VN đơn giản: 0 + 9 số, hoặc +84 + 9 số
@@ -33,14 +42,22 @@ public partial class F_Customer : Form
 
     private async void F_Customer_Load(object sender, EventArgs e)
     {
+        InitPagingControls();
         await LoadGridAsync();
     }
 
     private async Task LoadGridAsync(string? keyword = null)
     {
-        var data = await _service.GetAllAsync(keyword);
+        var paged = await _service.GetPagedAsync(keyword, null, null, _pageIndex, _pageSize);
 
-        dgv.DataSource = data.Select(x => new
+        _totalPages = Math.Max(1, paged.TotalPages);
+        if (_pageIndex > _totalPages)
+        {
+            _pageIndex = _totalPages;
+            paged = await _service.GetPagedAsync(keyword, null, null, _pageIndex, _pageSize);
+        }
+
+        dgv.DataSource = paged.Items.Select(x => new
         {
             x.Id,
             x.FullName,
@@ -49,6 +66,7 @@ public partial class F_Customer : Form
             x.Email
         }).ToList();
 
+        UpdatePagingUi();
         _selectedId = 0;
     }
 
@@ -67,6 +85,7 @@ public partial class F_Customer : Form
 
     private async void btnSearch_Click(object sender, EventArgs e)
     {
+        _pageIndex = 1;
         await LoadGridAsync(txtSearch.Text.Trim());
     }
 
@@ -211,6 +230,75 @@ public partial class F_Customer : Form
     private void btnExportExcel_Click(object sender, EventArgs e)
     {
         ExcelExporter.ExportDataGridViewToExcel(dgv, "Customer");
+    }
+
+    private void InitPagingControls()
+    {
+        _cboPageSize = new ComboBox
+        {
+            DropDownStyle = ComboBoxStyle.DropDownList,
+            Location = new Point(740, 15),
+            Size = new Size(70, 23)
+        };
+        _cboPageSize.Items.AddRange(new object[] { "10", "20", "50" });
+        _cboPageSize.SelectedIndex = 0;
+        _cboPageSize.SelectedIndexChanged += async (_, __) =>
+        {
+            if (int.TryParse(_cboPageSize?.SelectedItem?.ToString(), out var size))
+                _pageSize = size;
+
+            _pageIndex = 1;
+            await LoadGridAsync(txtSearch.Text.Trim());
+        };
+
+        _btnPrevPage = new Button
+        {
+            Text = "<",
+            Size = new Size(40, 25),
+            Location = new Point(820, 15)
+        };
+        _btnPrevPage.Click += async (_, __) =>
+        {
+            if (_pageIndex <= 1) return;
+            _pageIndex--;
+            await LoadGridAsync(txtSearch.Text.Trim());
+        };
+
+        _btnNextPage = new Button
+        {
+            Text = ">",
+            Size = new Size(40, 25),
+            Location = new Point(930, 15)
+        };
+        _btnNextPage.Click += async (_, __) =>
+        {
+            if (_pageIndex >= _totalPages) return;
+            _pageIndex++;
+            await LoadGridAsync(txtSearch.Text.Trim());
+        };
+
+        _lblPageInfo = new Label
+        {
+            AutoSize = true,
+            Location = new Point(870, 20),
+            Text = "1/1"
+        };
+
+        Controls.Add(_btnPrevPage);
+        Controls.Add(_lblPageInfo);
+        Controls.Add(_btnNextPage);
+    }
+
+    private void UpdatePagingUi()
+    {
+        if (_lblPageInfo != null)
+            _lblPageInfo.Text = $"{_pageIndex}/{_totalPages}";
+
+        if (_btnPrevPage != null)
+            _btnPrevPage.Enabled = _pageIndex > 1;
+
+        if (_btnNextPage != null)
+            _btnNextPage.Enabled = _pageIndex < _totalPages;
     }
 
 }

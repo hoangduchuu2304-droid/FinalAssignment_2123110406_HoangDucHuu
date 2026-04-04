@@ -1,7 +1,8 @@
-﻿using System;
+using System;
 using System.Linq;
 using System.Threading.Tasks;
 using System.Windows.Forms;
+using System.Drawing;
 using UI.Helpers;
 
 using Application.DTOs;
@@ -19,6 +20,15 @@ public partial class F_Room : Form
     private bool _loadedOnce = false;
     private bool _isReloading = false;
 
+    private int _pageIndex = 1;
+    private int _pageSize = 10;
+    private int _totalPages = 1;
+
+    private Button? _btnPrevPage;
+    private Button? _btnNextPage;
+    private Label? _lblPageInfo;
+    private ComboBox? _cboPageSize;
+
     public F_Room(RoomService roomService, RoomTypeService roomTypeService)
     {
         InitializeComponent();
@@ -32,6 +42,7 @@ public partial class F_Room : Form
     private async void F_Room_Load(object sender, EventArgs e)
     {
         InitStatusCombo();
+        InitPagingControls();
 
         await LoadRoomTypesAsync();   // combo RoomType
         await LoadGridAsync();        // grid Rooms
@@ -69,7 +80,7 @@ public partial class F_Room : Form
     private void InitStatusCombo()
     {
         cboStatus.Items.Clear();
-        cboStatus.Items.AddRange(new object[] { "Available", "Occupied", "Maintenance" });
+        cboStatus.Items.AddRange(new object[] { RoomStatuses.Available, RoomStatuses.Occupied, RoomStatuses.Maintenance });
         cboStatus.SelectedIndex = 0;
         cboStatus.DropDownStyle = ComboBoxStyle.DropDownList;
     }
@@ -105,10 +116,17 @@ public partial class F_Room : Form
 
     private async Task LoadGridAsync(string? keyword = null)
     {
-        var rooms = await _roomService.GetAllAsync(keyword);
+        var paged = await _roomService.GetPagedAsync(keyword, null, _pageIndex, _pageSize);
+
+        _totalPages = Math.Max(1, paged.TotalPages);
+        if (_pageIndex > _totalPages)
+        {
+            _pageIndex = _totalPages;
+            paged = await _roomService.GetPagedAsync(keyword, null, _pageIndex, _pageSize);
+        }
 
         dgv.DataSource = null; // ✅ reset để refresh chắc chắn
-        dgv.DataSource = rooms.Select(r => new
+        dgv.DataSource = paged.Items.Select(r => new
         {
             r.Id,
             r.RoomNumber,
@@ -117,6 +135,7 @@ public partial class F_Room : Form
             r.Note
         }).ToList();
 
+        UpdatePagingUi();
         _selectedId = 0;
     }
 
@@ -130,7 +149,7 @@ public partial class F_Room : Form
         txtRoomNumber.Text = row.Cells["RoomNumber"].Value?.ToString() ?? "";
         txtNote.Text = row.Cells["Note"].Value?.ToString() ?? "";
 
-        var status = row.Cells["Status"].Value?.ToString() ?? "Available";
+        var status = row.Cells["Status"].Value?.ToString() ?? RoomStatuses.Available;
         cboStatus.SelectedItem = status;
 
         // set RoomType theo text hiển thị
@@ -138,6 +157,8 @@ public partial class F_Room : Form
         for (int i = 0; i < cboRoomType.Items.Count; i++)
         {
             var item = cboRoomType.Items[i];
+            if (item == null) continue;
+
             var nameProp = item.GetType().GetProperty("Name");
             if (nameProp != null && (nameProp.GetValue(item)?.ToString() ?? "") == roomTypeName)
             {
@@ -149,6 +170,7 @@ public partial class F_Room : Form
 
     private async void btnSearch_Click(object sender, EventArgs e)
     {
+        _pageIndex = 1;
         await LoadGridAsync(txtSearch.Text.Trim());
     }
 
@@ -297,5 +319,74 @@ public partial class F_Room : Form
         ExcelExporter.ExportDataGridViewToExcel(dgv, "Rooms");
     }
 
+    private void InitPagingControls()
+    {
+        _cboPageSize = new ComboBox
+        {
+            DropDownStyle = ComboBoxStyle.DropDownList,
+            Location = new Point(740, 15),
+            Size = new Size(70, 23)
+        };
+        _cboPageSize.Items.AddRange(new object[] { "10", "20", "50" });
+        _cboPageSize.SelectedIndex = 0;
+        _cboPageSize.SelectedIndexChanged += async (_, __) =>
+        {
+            if (int.TryParse(_cboPageSize?.SelectedItem?.ToString(), out var size))
+                _pageSize = size;
+
+            _pageIndex = 1;
+            await LoadGridAsync(txtSearch.Text.Trim());
+        };
+
+        _btnPrevPage = new Button
+        {
+            Text = "<",
+            Size = new Size(40, 25),
+            Location = new Point(820, 15)
+        };
+        _btnPrevPage.Click += async (_, __) =>
+        {
+            if (_pageIndex <= 1) return;
+            _pageIndex--;
+            await LoadGridAsync(txtSearch.Text.Trim());
+        };
+
+        _btnNextPage = new Button
+        {
+            Text = ">",
+            Size = new Size(40, 25),
+            Location = new Point(930, 15)
+        };
+        _btnNextPage.Click += async (_, __) =>
+        {
+            if (_pageIndex >= _totalPages) return;
+            _pageIndex++;
+            await LoadGridAsync(txtSearch.Text.Trim());
+        };
+
+        _lblPageInfo = new Label
+        {
+            AutoSize = true,
+            Location = new Point(870, 20),
+            Text = "1/1"
+        };
+
+        Controls.Add(_cboPageSize);
+        Controls.Add(_btnPrevPage);
+        Controls.Add(_lblPageInfo);
+        Controls.Add(_btnNextPage);
+    }
+
+    private void UpdatePagingUi()
+    {
+        if (_lblPageInfo != null)
+            _lblPageInfo.Text = $"{_pageIndex}/{_totalPages}";
+
+        if (_btnPrevPage != null)
+            _btnPrevPage.Enabled = _pageIndex > 1;
+
+        if (_btnNextPage != null)
+            _btnNextPage.Enabled = _pageIndex < _totalPages;
+    }
 
 }

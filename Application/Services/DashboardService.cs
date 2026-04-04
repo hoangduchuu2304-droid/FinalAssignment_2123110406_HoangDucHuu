@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.Text;
 
@@ -40,13 +40,13 @@ public class DashboardService
         var invoices = await _uow.Invoices.GetAllAsync();
 
         var totalRooms = rooms.Count;
-        var availableRooms = rooms.Count(r => r.Status == "Available");
-        var occupiedRooms = rooms.Count(r => r.Status == "Occupied");
+        var availableRooms = rooms.Count(r => r.Status == RoomStatuses.Available);
+        var occupiedRooms = rooms.Count(r => r.Status == RoomStatuses.Occupied);
 
         var totalBookings = bookings.Count;
-        var activeBookings = bookings.Count(b => b.Status == "Active");
-        var completedBookings = bookings.Count(b => b.Status == "Completed");
-        var cancelledBookings = bookings.Count(b => b.Status == "Cancelled");
+        var activeBookings = bookings.Count(b => b.Status == BookingStatuses.Reserved || b.Status == BookingStatuses.CheckedIn);
+        var completedBookings = bookings.Count(b => b.Status == BookingStatuses.Completed);
+        var cancelledBookings = bookings.Count(b => b.Status == BookingStatuses.Cancelled);
 
         var totalInvoices = invoices.Count;
         var paidInvoices = invoices.Count(i => i.IsPaid);

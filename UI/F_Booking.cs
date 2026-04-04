@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Linq;
 using System.Threading.Tasks;
 using System.Windows.Forms;
@@ -20,6 +20,19 @@ public partial class F_Booking : Form
     private bool _loadedOnce = false;
     private bool _isReloading = false;
 
+    private int _pageIndex = 1;
+    private int _pageSize = 10;
+    private int _totalPages = 1;
+
+    private Button? _btnPrevPage;
+    private Button? _btnNextPage;
+    private Label? _lblPageInfo;
+    private ComboBox? _cboPageSize;
+
+    private ComboBox? _cboFilterStatus;
+    private DateTimePicker? _dtFilterFrom;
+    private DateTimePicker? _dtFilterTo;
+
     public F_Booking(BookingManager bookingManager, RoomService roomService, CustomerService customerService)
     {
         InitializeComponent();
@@ -32,6 +45,7 @@ public partial class F_Booking : Form
     {
         dtCheckIn.Value = DateTime.Today;
         dtCheckOut.Value = DateTime.Today.AddDays(1);
+        InitPagingControls();
 
         await ReloadLookupsAsync(includeRoomId: null);
         await LoadGridAsync();
@@ -91,7 +105,7 @@ public partial class F_Booking : Form
         // ✅ chỉ cho chọn Available
         // ✅ nhưng nếu click booking có phòng không Available thì vẫn phải hiển thị room đó
         var filtered = rooms
-            .Where(r => r.Status == "Available" || (includeRoomId.HasValue && r.Id == includeRoomId.Value))
+            .Where(r => r.Status == RoomStatuses.Available || (includeRoomId.HasValue && r.Id == includeRoomId.Value))
             .OrderBy(r => r.RoomNumber)
             .ToList();
 
@@ -105,7 +119,23 @@ public partial class F_Booking : Form
 
     private async Task LoadGridAsync(string? keyword = null)
     {
-        var bookings = await _bookingManager.GetAllAsync(keyword);
+        var filterStatus = _cboFilterStatus?.SelectedItem?.ToString();
+        if (string.Equals(filterStatus, "Tất cả", StringComparison.OrdinalIgnoreCase))
+            filterStatus = null;
+
+        var fromDate = _dtFilterFrom?.Value.Date;
+        var toDate = _dtFilterTo?.Value.Date;
+
+        var paged = await _bookingManager.GetPagedAsync(keyword, filterStatus, fromDate, toDate, _pageIndex, _pageSize);
+
+        _totalPages = Math.Max(1, paged.TotalPages);
+        if (_pageIndex > _totalPages)
+        {
+            _pageIndex = _totalPages;
+            paged = await _bookingManager.GetPagedAsync(keyword, filterStatus, fromDate, toDate, _pageIndex, _pageSize);
+        }
+
+        var bookings = paged.Items;
 
         var customers = await _customerService.GetAllAsync(null);
         var rooms = await _roomService.GetAllAsync(null);
@@ -128,6 +158,8 @@ public partial class F_Booking : Form
             .OrderByDescending(x => x.CreatedAt)
             .ToList();
 
+        UpdatePagingUi();
+
         // reset chọn
         _selectedBookingId = 0;
         _selectedRoomId = null;
@@ -138,6 +170,7 @@ public partial class F_Booking : Form
 
     private async void btnSearch_Click(object sender, EventArgs e)
     {
+        _pageIndex = 1;
         await LoadGridAsync(txtSearch.Text.Trim());
     }
 
@@ -145,8 +178,17 @@ public partial class F_Booking : Form
     {
         try
         {
-            var customerId = (int)cboCustomer.SelectedValue;
-            var roomId = (int)cboRoom.SelectedValue;
+            if (!int.TryParse(cboCustomer.SelectedValue?.ToString(), out var customerId))
+            {
+                MessageBox.Show("Khách hàng không hợp lệ.");
+                return;
+            }
+
+            if (!int.TryParse(cboRoom.SelectedValue?.ToString(), out var roomId))
+            {
+                MessageBox.Show("Phòng không hợp lệ.");
+                return;
+            }
             var checkIn = dtCheckIn.Value.Date;
             var checkOut = dtCheckOut.Value.Date;
 
@@ -288,6 +330,8 @@ public partial class F_Booking : Form
         for (int i = 0; i < cboCustomer.Items.Count; i++)
         {
             var item = cboCustomer.Items[i];
+            if (item == null) continue;
+
             var prop = item.GetType().GetProperty("FullName");
             if (prop != null && (prop.GetValue(item)?.ToString() ?? "") == customerName)
             {
@@ -307,6 +351,8 @@ public partial class F_Booking : Form
         for (int i = 0; i < cboRoom.Items.Count; i++)
         {
             var item = cboRoom.Items[i];
+            if (item == null) continue;
+
             var prop = item.GetType().GetProperty("RoomNumber");
             if (prop != null && (prop.GetValue(item)?.ToString() ?? "") == roomNumber)
             {
@@ -350,6 +396,126 @@ public partial class F_Booking : Form
     private void btnExportExcel_Click(object sender, EventArgs e)
     {
         ExcelExporter.ExportDataGridViewToExcel(dgv, "Bookings");
+    }
+
+    private void InitPagingControls()
+    {
+        _cboFilterStatus = new ComboBox
+        {
+            DropDownStyle = ComboBoxStyle.DropDownList,
+            Location = new Point(460, 15),
+            Size = new Size(120, 23)
+        };
+        _cboFilterStatus.Items.AddRange(new object[]
+        {
+            "Tất cả",
+            BookingStatuses.Reserved,
+            BookingStatuses.CheckedIn,
+            BookingStatuses.Completed,
+            BookingStatuses.Cancelled
+        });
+        _cboFilterStatus.SelectedIndex = 0;
+        _cboFilterStatus.SelectedIndexChanged += async (_, __) =>
+        {
+            _pageIndex = 1;
+            await LoadGridAsync(txtSearch.Text.Trim());
+        };
+
+        _dtFilterFrom = new DateTimePicker
+        {
+            Format = DateTimePickerFormat.Short,
+            Location = new Point(590, 15),
+            Size = new Size(100, 23),
+            Value = DateTime.Today.AddMonths(-1)
+        };
+        _dtFilterFrom.ValueChanged += async (_, __) =>
+        {
+            _pageIndex = 1;
+            await LoadGridAsync(txtSearch.Text.Trim());
+        };
+
+        _dtFilterTo = new DateTimePicker
+        {
+            Format = DateTimePickerFormat.Short,
+            Location = new Point(700, 15),
+            Size = new Size(100, 23),
+            Value = DateTime.Today
+        };
+        _dtFilterTo.ValueChanged += async (_, __) =>
+        {
+            _pageIndex = 1;
+            await LoadGridAsync(txtSearch.Text.Trim());
+        };
+
+        _cboPageSize = new ComboBox
+        {
+            DropDownStyle = ComboBoxStyle.DropDownList,
+            Location = new Point(810, 15),
+            Size = new Size(70, 23)
+        };
+        _cboPageSize.Items.AddRange(new object[] { "10", "20", "50" });
+        _cboPageSize.SelectedIndex = 0;
+        _cboPageSize.SelectedIndexChanged += async (_, __) =>
+        {
+            if (int.TryParse(_cboPageSize?.SelectedItem?.ToString(), out var size))
+                _pageSize = size;
+
+            _pageIndex = 1;
+            await LoadGridAsync(txtSearch.Text.Trim());
+        };
+
+        _btnPrevPage = new Button
+        {
+            Text = "<",
+            Size = new Size(40, 25),
+            Location = new Point(1030, 15)
+        };
+        _btnPrevPage.Click += async (_, __) =>
+        {
+            if (_pageIndex <= 1) return;
+            _pageIndex--;
+            await LoadGridAsync(txtSearch.Text.Trim());
+        };
+
+        _btnNextPage = new Button
+        {
+            Text = ">",
+            Size = new Size(40, 25),
+            Location = new Point(1140, 15)
+        };
+        _btnNextPage.Click += async (_, __) =>
+        {
+            if (_pageIndex >= _totalPages) return;
+            _pageIndex++;
+            await LoadGridAsync(txtSearch.Text.Trim());
+        };
+
+        _lblPageInfo = new Label
+        {
+            AutoSize = true,
+            Location = new Point(1080, 20),
+            Text = "1/1"
+        };
+
+        Controls.Add(_cboFilterStatus);
+        Controls.Add(_dtFilterFrom);
+        Controls.Add(_dtFilterTo);
+        Controls.Add(_cboPageSize);
+        Controls.Add(_btnPrevPage);
+        Controls.Add(_lblPageInfo);
+        Controls.Add(_btnNextPage);
+    }
+
+    private void UpdatePagingUi()
+    {
+        if (_lblPageInfo != null)
+            _lblPageInfo.Text = $"{_pageIndex}/{_totalPages}";
+
+        if (_btnPrevPage != null)
+            _btnPrevPage.Enabled = _pageIndex > 1;
+
+        if (_btnNextPage != null)
+            _btnNextPage.Enabled = _pageIndex < _totalPages;
     }
 
 }

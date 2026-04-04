@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.Text;
 
@@ -55,7 +55,7 @@ public class AuthService
             {
                 Username = "admin",
                 PasswordHash = PasswordHasher.Sha256("Admin@123"),
-                Role = "Admin",
+                Role = Roles.Admin,
                 IsActive = true,
                 CreatedAt = now
             });
@@ -68,7 +68,7 @@ public class AuthService
             {
                 Username = "le_tan",
                 PasswordHash = PasswordHasher.Sha256("Letan@123"),
-                Role = "Receptionist",
+                Role = Roles.Receptionist,
                 IsActive = true,
                 CreatedAt = now
             });
@@ -81,7 +81,7 @@ public class AuthService
             {
                 Username = "ke_toan",
                 PasswordHash = PasswordHasher.Sha256("Ketoan@123"),
-                Role = "Accountant",
+                Role = Roles.Accountant,
                 IsActive = true,
                 CreatedAt = now
             });

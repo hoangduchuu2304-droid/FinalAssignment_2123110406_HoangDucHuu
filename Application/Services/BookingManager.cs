@@ -1,4 +1,4 @@
-﻿using Application.DTOs;
+using Application.DTOs;
 using Application.Interfaces;
 using Domain.Entities;
 
@@ -9,12 +9,27 @@ public class BookingManager
     private readonly IUnitOfWork _uow;
     public BookingManager(IUnitOfWork uow) => _uow = uow;
 
-    public async Task<List<Booking>> GetAllAsync(string? keyword = null)
+    public async Task<List<Booking>> GetAllAsync(string? keyword = null, string? status = null, DateTime? fromDate = null, DateTime? toDate = null)
     {
         var q = _uow.Bookings.Query();
 
         if (!string.IsNullOrWhiteSpace(keyword))
             q = q.Where(b => b.BookingCode.Contains(keyword));
+
+        if (!string.IsNullOrWhiteSpace(status))
+            q = q.Where(b => b.Status == status);
+
+        if (fromDate.HasValue)
+        {
+            var from = fromDate.Value.Date;
+            q = q.Where(b => b.CheckIn >= from);
+        }
+
+        if (toDate.HasValue)
+        {
+            var to = toDate.Value.Date;
+            q = q.Where(b => b.CheckOut <= to);
+        }
 
         return q.OrderByDescending(x => x.CreatedAt).ToList();
     }
@@ -33,13 +48,13 @@ public class BookingManager
         Validators.Require(checkOut > checkIn, "CheckOut phải sau CheckIn.");
 
         var room = await _uow.Rooms.GetByIdAsync(roomId) ?? throw new Exception("Không tìm thấy phòng.");
-        Validators.Require(room.Status != "Maintenance", "Phòng đang bảo trì.");
+        Validators.Require(room.Status != RoomStatuses.Maintenance, "Phòng đang bảo trì.");
 
         // Chống trùng lịch: newIn < oldOut && oldIn < newOut
         var hasOverlap = await _uow.Bookings.AnyAsync(b =>
             b.RoomId == roomId &&
-            b.Status != "Cancelled" &&
-            b.Status != "Completed" &&
+            b.Status != BookingStatuses.Cancelled &&
+            b.Status != BookingStatuses.Completed &&
             checkIn < b.CheckOut &&
             b.CheckIn < checkOut
         );
@@ -63,7 +78,7 @@ public class BookingManager
             RoomId = roomId,
             CheckIn = checkIn,
             CheckOut = checkOut,
-            Status = "Reserved",
+            Status = BookingStatuses.Reserved,
             CreatedByUserId = createdByUserId,
             CreatedAt = DateTime.Now
         });
@@ -74,14 +89,14 @@ public class BookingManager
     public async Task CheckInAsync(int bookingId)
     {
         var b = await _uow.Bookings.GetByIdAsync(bookingId) ?? throw new Exception("Không tìm thấy booking.");
-        Validators.Require(b.Status == "Reserved", "Chỉ check-in khi booking ở trạng thái Reserved.");
+        Validators.Require(b.Status == BookingStatuses.Reserved, "Chỉ check-in khi booking ở trạng thái Reserved.");
 
         var room = await _uow.Rooms.GetByIdAsync(b.RoomId) ?? throw new Exception("Không tìm thấy phòng.");
-        Validators.Require(room.Status == "Available", "Phòng không sẵn sàng để check-in.");
-        Validators.Require(room.Status != "Maintenance", "Phòng đang bảo trì.");
+        Validators.Require(room.Status == RoomStatuses.Available, "Phòng không sẵn sàng để check-in.");
+        Validators.Require(room.Status != RoomStatuses.Maintenance, "Phòng đang bảo trì.");
 
-        b.Status = "CheckedIn";
-        room.Status = "Occupied";
+        b.Status = BookingStatuses.CheckedIn;
+        room.Status = RoomStatuses.Occupied;
 
         _uow.Bookings.Update(b);
         _uow.Rooms.Update(room);
@@ -91,12 +106,12 @@ public class BookingManager
     public async Task CompleteAsync(int bookingId)
     {
         var b = await _uow.Bookings.GetByIdAsync(bookingId) ?? throw new Exception("Không tìm thấy booking.");
-        Validators.Require(b.Status == "CheckedIn", "Chỉ hoàn tất khi booking đang CheckedIn.");
+        Validators.Require(b.Status == BookingStatuses.CheckedIn, "Chỉ hoàn tất khi booking đang CheckedIn.");
 
         var room = await _uow.Rooms.GetByIdAsync(b.RoomId) ?? throw new Exception("Không tìm thấy phòng.");
 
-        b.Status = "Completed";
-        room.Status = "Available";
+        b.Status = BookingStatuses.Completed;
+        room.Status = RoomStatuses.Available;
 
         _uow.Bookings.Update(b);
         _uow.Rooms.Update(room);
@@ -104,12 +119,14 @@ public class BookingManager
     }
 
     public async Task<PagedResult<Booking>> GetPagedAsync(
-    string? keyword, int pageIndex, int pageSize)
+        string? keyword,
+        string? status,
+        DateTime? fromDate,
+        DateTime? toDate,
+        int pageIndex,
+        int pageSize)
     {
-        var q = _uow.Bookings.Query();
-
-        if (!string.IsNullOrWhiteSpace(keyword))
-            q = q.Where(b => b.BookingCode.Contains(keyword));
+        var q = (await GetAllAsync(keyword, status, fromDate, toDate)).AsQueryable();
 
         var total = q.Count();
 
@@ -132,17 +149,17 @@ public class BookingManager
     public async Task CancelAsync(int bookingId)
     {
         var b = await _uow.Bookings.GetByIdAsync(bookingId) ?? throw new Exception("Không tìm thấy booking.");
-        Validators.Require(b.Status != "Completed" && b.Status != "Cancelled", "Booking đã hoàn tất hoặc đã bị hủy.");
+        Validators.Require(b.Status != BookingStatuses.Completed && b.Status != BookingStatuses.Cancelled, "Booking đã hoàn tất hoặc đã bị hủy.");
 
         var room = await _uow.Rooms.GetByIdAsync(b.RoomId) ?? throw new Exception("Không tìm thấy phòng.");
 
-        if (b.Status == "CheckedIn")
+        if (b.Status == BookingStatuses.CheckedIn)
         {
-            room.Status = "Available";
+            room.Status = RoomStatuses.Available;
             _uow.Rooms.Update(room);
         }
 
-        b.Status = "Cancelled";
+        b.Status = BookingStatuses.Cancelled;
         _uow.Bookings.Update(b);
 
         await _uow.SaveChangesAsync();

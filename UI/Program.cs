@@ -3,6 +3,7 @@ using Application.Services;
 using Infrastructure.Data;
 using Infrastructure.Repositories;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using UI;
 
@@ -18,12 +19,18 @@ internal static class Program
 
         var services = new ServiceCollection();
 
+        var config = new ConfigurationBuilder()
+            .SetBasePath(AppContext.BaseDirectory)
+            .AddJsonFile("appsettings.json", optional: false, reloadOnChange: false)
+            .Build();
+
+        var connectionString = config.GetConnectionString("DefaultConnection")
+            ?? throw new InvalidOperationException("Thiếu ConnectionStrings:DefaultConnection trong appsettings.json");
+
         // DB
         services.AddDbContext<AppDbContext>(options =>
         {
-            options.UseSqlServer(
-                "Server=LAPTOP-ENCSJGJA;Database=FinalAssignment_Hotel_2123110406;Trusted_Connection=True;TrustServerCertificate=True"
-            );
+            options.UseSqlServer(connectionString);
         });
 
         // UoW

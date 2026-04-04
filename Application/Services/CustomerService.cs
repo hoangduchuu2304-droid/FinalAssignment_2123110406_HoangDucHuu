@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Threading.Tasks;
@@ -42,6 +42,43 @@ public class CustomerService
             PhoneNumber = c.PhoneNumber,
             Email = c.Email
         }).ToList();
+    }
+
+    public async Task<PagedResult<CustomerDto>> GetPagedAsync(
+        string? keyword,
+        string? identityNumber,
+        string? phoneNumber,
+        int pageIndex,
+        int pageSize)
+    {
+        var query = (await GetAllAsync(keyword)).AsQueryable();
+
+        if (!string.IsNullOrWhiteSpace(identityNumber))
+        {
+            identityNumber = identityNumber.Trim();
+            query = query.Where(x => (x.IdentityNumber ?? string.Empty).Contains(identityNumber, StringComparison.OrdinalIgnoreCase));
+        }
+
+        if (!string.IsNullOrWhiteSpace(phoneNumber))
+        {
+            phoneNumber = phoneNumber.Trim();
+            query = query.Where(x => (x.PhoneNumber ?? string.Empty).Contains(phoneNumber, StringComparison.OrdinalIgnoreCase));
+        }
+
+        var total = query.Count();
+        var items = query
+            .OrderBy(x => x.FullName)
+            .Skip((pageIndex - 1) * pageSize)
+            .Take(pageSize)
+            .ToList();
+
+        return new PagedResult<CustomerDto>
+        {
+            Items = items,
+            TotalCount = total,
+            PageIndex = pageIndex,
+            PageSize = pageSize
+        };
     }
 
     public async Task CreateAsync(CustomerDto dto)

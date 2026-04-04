@@ -1,4 +1,4 @@
-﻿using Application.DTOs;
+using Application.DTOs;
 using Application.Interfaces;
 using Domain.Entities;
 using System;
@@ -31,6 +31,11 @@ public class RoomService
             Note = r.Note
         });
 
+        if (!string.IsNullOrWhiteSpace(status))
+        {
+            query = query.Where(x => string.Equals(x.Status, status, StringComparison.OrdinalIgnoreCase));
+        }
+
         if (!string.IsNullOrWhiteSpace(keyword))
         {
             query = query.Where(x =>
@@ -39,17 +44,33 @@ public class RoomService
                 ||
                 (!string.IsNullOrEmpty(x.RoomNumber) &&
                  x.RoomNumber.Contains(keyword, StringComparison.OrdinalIgnoreCase))
+                ||
+                (!string.IsNullOrEmpty(x.RoomTypeName) &&
+                 x.RoomTypeName.Contains(keyword, StringComparison.OrdinalIgnoreCase))
             );
         }
-
-
-
 
         return query.OrderBy(x => x.RoomNumber).ToList();
     }
 
+    public async Task<PagedResult<RoomDto>> GetPagedAsync(string? keyword, string? status, int pageIndex, int pageSize)
+    {
+        var query = (await GetAllAsync(keyword, status)).AsQueryable();
+
+        var total = query.Count();
+        var items = query.Skip((pageIndex - 1) * pageSize).Take(pageSize).ToList();
+
+        return new PagedResult<RoomDto>
+        {
+            Items = items,
+            TotalCount = total,
+            PageIndex = pageIndex,
+            PageSize = pageSize
+        };
+    }
+
     public async Task<List<RoomDto>> GetAvailableAsync()
-        => await GetAllAsync(status: "Available");
+        => await GetAllAsync(status: RoomStatuses.Available);
 
     public async Task CreateAsync(RoomDto dto)
     {
@@ -59,7 +80,7 @@ public class RoomService
         {
             RoomNumber = dto.RoomNumber.Trim(),
             RoomTypeId = dto.RoomTypeId,
-            Status = string.IsNullOrWhiteSpace(dto.Status) ? "Available" : dto.Status,
+            Status = string.IsNullOrWhiteSpace(dto.Status) ? RoomStatuses.Available : dto.Status,
             Note = dto.Note
         });
 

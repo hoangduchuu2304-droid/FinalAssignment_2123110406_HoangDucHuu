@@ -1,6 +1,7 @@
-﻿using System;
+using System;
 using System.Linq;
 using System.Windows.Forms;
+using Application.Services;
 using Microsoft.Extensions.DependencyInjection;
 
 namespace UI;
@@ -81,14 +82,14 @@ public partial class MainMDIForm : Form
     private void ApplyPermissions()
     {
         // Admin: full quyền
-        if (AppSession.HasRole("Admin"))
+        if (AppSession.HasRole(Roles.Admin))
         {
             EnableAllMainMenus(true);
             return;
         }
 
         // Receptionist: Booking/Customer/Room/RoomType/Service/Dashboard
-        if (AppSession.HasRole("Receptionist"))
+        if (AppSession.HasRole(Roles.Receptionist))
         {
             EnableAllMainMenus(false);
 
@@ -104,7 +105,7 @@ public partial class MainMDIForm : Form
         }
 
         // Accountant: Invoice + Dashboard
-        if (AppSession.HasRole("Accountant"))
+        if (AppSession.HasRole(Roles.Accountant))
         {
             EnableAllMainMenus(false);
 
